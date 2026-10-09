@@ -19,6 +19,7 @@ from .config import Config, ConfigError, load_config
 from .flashforge.client import FlashforgeClient
 from .logging_utils import configure_logging
 from .obico.server import ObicoError, ObicoServer, verify_link_code
+from .slice_table import parse_post
 
 _logger = logging.getLogger("flashforge_obico")
 
@@ -117,6 +118,18 @@ def _mount_console(server: CameraReserver, agent: Agent) -> None:
         return 409, "application/json", json.dumps({"error": refusal.value}).encode()
 
     server.add_route("POST", r"^/api/print$", start_print)
+
+    def slice_table(match, body: bytes):
+        """OrcaMCP posts the table of a file it starts: where its layers and time lie, by byte."""
+        try:
+            name, table = parse_post(body)
+        except ValueError as exc:
+            return 400, "application/json", json.dumps({"error": str(exc)}).encode()
+        agent.slice_tables.put(name, table)
+        _logger.info("slice table for %s: %d layers, %.0f s", name, len(table.layer_start_bytes), table.total_s)
+        return 200, "application/json", json.dumps({"file_name": name, "layers": len(table.layer_start_bytes)}).encode()
+
+    server.add_route("POST", r"^/api/slice-table$", slice_table)
 
 
 def link(config: Config, code: str) -> int:

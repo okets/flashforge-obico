@@ -220,9 +220,12 @@
       return;
     }
     var printing = p.has_job;
+    /* work_done: the slicer's time done when OrcaMCP posted the file's slice, else how far the printer
+       has read the file. The printer's own progress is bytes, not time. */
+    var done = (p.work_done === null || p.work_done === undefined) ? p.progress : p.work_done;
     $("band").dataset.on = printing ? "1" : "0";
-    $("fill").style.width = (printing ? p.progress*100 : 0) + "%";
-    $("pct").textContent = printing ? Math.round(p.progress*100) + "%" : "";
+    $("fill").style.width = (printing ? done*100 : 0) + "%";
+    $("pct").textContent = printing ? Math.round(done*100) + "%" : "";
     $("left").textContent = !printing ? "" : p.warming_up ? "warming up"
                           : p.remaining_est_s === null ? "estimating…" : "est. " + fmt(p.remaining_est_s) + " left";
     $("file").textContent = printing ? (p.file || "Printing") : "Idle";

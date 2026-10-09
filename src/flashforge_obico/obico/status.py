@@ -6,6 +6,7 @@ import platform
 from .. import VERSION
 from ..flashforge.snapshot import MachineState, PrinterSnapshot
 from ..job_tracker import Event, JobTracker
+from ..slice_table import JobProgress, job_progress
 
 OFFLINE, OPERATIONAL, PRINTING, PAUSED = "Offline", "Operational", "Printing", "Paused"
 AGENT_NAME = "flashforge_obico"
@@ -39,9 +40,13 @@ def _temperatures(snapshot: PrinterSnapshot) -> dict:
     return temps
 
 
-def build_status(snapshot: PrinterSnapshot | None, tracker: JobTracker, state_text: str, now: float) -> dict:
+def build_status(snapshot: PrinterSnapshot | None, tracker: JobTracker, state_text: str, now: float,
+                 progress: JobProgress | None = None) -> dict:
+    """`progress` is the job read by its slice when OrcaMCP posted one (Agent.job_progress); without it, the
+    printer's own numbers."""
     if snapshot is None or state_text == OFFLINE:
         return {}
+    job = progress or job_progress(snapshot, None)
     has_error = snapshot.state is MachineState.ERROR
     file_name = snapshot.file_name or None
     active = tracker.active_file is not None
@@ -67,18 +72,18 @@ def build_status(snapshot: PrinterSnapshot | None, tracker: JobTracker, state_te
             "user": None,
         },
         "progress": {
-            "completion": snapshot.progress * 100 if active else None,
+            "completion": job.work_done * 100 if active else None,
             "filepos": 0,
             "printTime": snapshot.duration_s if active else None,
-            "printTimeLeft": snapshot.remaining_estimate_s if active else None,
+            "printTimeLeft": job.remaining_est_s if active else None,
             "filamentUsed": None,
         },
         "temperatures": _temperatures(snapshot),
         "file_metadata": {
             "analysis": {"printingArea": {"maxZ": None}},
-            "obico": {"totalLayerCount": snapshot.total_layers if active else None},
+            "obico": {"totalLayerCount": job.total_layers if active else None},
         },
-        "currentLayerHeight": snapshot.layer if active else None,
+        "currentLayerHeight": job.layer if active else None,
         "currentFeedRate": None,
         "currentFlowRate": None,
         "currentFanSpeed": None,

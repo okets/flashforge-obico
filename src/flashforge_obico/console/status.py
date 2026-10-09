@@ -5,6 +5,7 @@ from typing import Sequence
 
 from ..camera.mjpeg_source import CameraHealth
 from ..flashforge.snapshot import MachineState, PrinterSnapshot
+from ..slice_table import JobProgress, job_progress
 
 
 def _camera(health: CameraHealth) -> dict:
@@ -15,6 +16,7 @@ def _camera(health: CameraHealth) -> dict:
 
 
 def build_console_status(*, snapshot: PrinterSnapshot | None, state_text: str, obico_connected: bool,
+                         progress: JobProgress | None = None,
                          pending_command: str | None, viewing: bool,
                          cameras: Sequence[CameraHealth], version: str, now: float) -> dict:
     """`connected` is false when the printer is unreachable; the rest of the printer block is then absent."""
@@ -31,18 +33,21 @@ def build_console_status(*, snapshot: PrinterSnapshot | None, state_text: str, o
     if snapshot is None:
         return status
     paused = snapshot.state is MachineState.PAUSED
+    job = progress or job_progress(snapshot, None)
     status["printer"] = {
         "state": snapshot.state.value,
         "has_job": snapshot.has_job,
         "warming_up": snapshot.warming_up,
         "paused": paused,
         "file": snapshot.file_name,
-        "progress": snapshot.progress,
+        "progress": snapshot.progress,                           # how far the printer has read the file, by bytes
+        "work_done": job.work_done,                              # the slicer's time done, or `progress` without a slice
+        "progress_source": job.source,                           # "slice" when OrcaMCP posted the file's table
         "duration_s": snapshot.duration_s,
-        "remaining_est_s": snapshot.remaining_estimate_s,       # our projection; None until progress is meaningful
+        "remaining_est_s": job.remaining_est_s,                  # our projection; None until enough is done
         "firmware_estimated_s": snapshot.remaining_s,            # the printer's estimatedTime, kept for study
-        "layer": snapshot.layer,
-        "total_layers": snapshot.total_layers,
+        "layer": job.layer,
+        "total_layers": job.total_layers,
         "error_code": snapshot.error_code,
         "light_on": snapshot.light_on,
         "door_open": snapshot.door_open,

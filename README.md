@@ -55,6 +55,7 @@ The same port serves a small page for watching a print from a phone at home:
 | `GET /api/files` | The files stored on the printer, with print time, filament weight and per-tool materials |
 | `GET /api/files/<name>/thumbnail` | That file's own thumbnail, as a PNG |
 | `POST /api/print` `{"file": "<name>"}` | Start a stored file. 409 with `not_ready` or `unknown_file` when refused |
+| `POST /api/slice-table` `{"file_name": "<name>", "table": {...}}` | Sent by OrcaMCP when it starts a print: where the file's layers and the slicer's time lie, by byte. See below |
 
 There is deliberately no login: it is for the LAN (or the tailnet, which is the same thing). That
 was easy to argue while the page only paused a print and never touched a heater. `/api/print` is
@@ -223,6 +224,16 @@ docker buildx build --platform linux/amd64 -t docker.io/<you>/flashforge-obico:l
 - Commands are idempotent and read back: after a pause the agent polls until the printer reports
   paused; if it never does, Obico gets a printer event so you are told.
 - The agent never cancels on its own. Cancel only happens when you press it in the Obico app.
+- **Progress, layer and time left come from the slice when OrcaMCP sent the print.** The printer's
+  `printProgress` is how far it has read through the file, by bytes, and its layer count can run
+  ahead (38 of 57 while 36 printed, firmware 1.9.9). On a multi-colour board whose top layers held
+  80 % of the bytes, a time left projected from the bytes read 16 h where about 5 h were left. When
+  OrcaMCP starts a print on a printer whose preset names this Obico server, it finds the agent at
+  its cameras' address in Obico's webcam list and posts the file's table to `/api/slice-table`. The
+  console (`work_done`, `layer`, `remaining_est_s`, `progress_source: "slice"`) and Obico (completion,
+  time left, layer) then read the printer's bytes through it. Prints started elsewhere, and any print
+  after the agent restarts (the tables live in memory), keep the printer's own numbers
+  (`progress_source: "printer"`).
 - Pictures from secondary cameras are not posted; this Obico version stores only the primary
   camera's. Secondary cameras are still re-served on `/cameras/<i>/stream`.
 

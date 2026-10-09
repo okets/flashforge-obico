@@ -15,6 +15,7 @@ from .console.status import build_console_status
 from .flashforge.client import FlashforgeClient, FlashforgeError
 from .flashforge.snapshot import MachineState, PrinterSnapshot, parse_snapshot
 from .job_tracker import Event, JobTracker
+from .slice_table import JobProgress, SliceTables, job_progress
 from .obico.status import (OFFLINE, PAUSED, PRINTING, build_message, build_settings, build_status,
                            obico_state_text, webcam_entry)
 
@@ -66,6 +67,8 @@ class Agent:
         self.reserver = None
         self.camera_factory = lambda url, name: MjpegSource(url, name=name)
         self.tracker = JobTracker()
+        # The slice tables OrcaMCP posts when it starts a print (POST /api/slice-table).
+        self.slice_tables = SliceTables()
         self.viewing = False
         self._snapshot: PrinterSnapshot | None = None
         self._state_text = OFFLINE
@@ -146,7 +149,7 @@ class Agent:
 
     def _send_status(self, event: Event | None, now: float) -> None:
         settings = None if self._settings_sent else build_settings(self._webcams())
-        status = build_status(self._snapshot, self.tracker, self._state_text, now)
+        status = build_status(self._snapshot, self.tracker, self._state_text, now, progress=self.job_progress())
         self.obico.send(build_message(status=status, current_print_ts=self.tracker.current_print_ts,
                                       event=event, settings=settings))
         self._settings_sent = True
@@ -175,12 +178,20 @@ class Agent:
         latest = self.cameras[0].latest() if self.cameras else None
         return latest[0] if latest else None
 
+    def job_progress(self) -> JobProgress | None:
+        """The job's layer, work done and time left: read by the slice when OrcaMCP posted the table of
+        the file printing, else the printer's own numbers. None while the printer is unreachable."""
+        snapshot = self._snapshot
+        if snapshot is None:
+            return None
+        return job_progress(snapshot, self.slice_tables.get(snapshot.file_name) if snapshot.file_name else None)
+
     def poll_interval(self) -> float:
         return POLL_ACTIVE_S if self._state_text in (PRINTING, PAUSED) else POLL_IDLE_S
 
     # ── the phone console ──────────────────────────────────────────────────────────────────
     def console_status(self) -> dict:
-        return build_console_status(snapshot=self._snapshot, state_text=self._state_text,
+        return build_console_status(snapshot=self._snapshot, progress=self.job_progress(), state_text=self._state_text,
                                     obico_connected=self.obico.connected.is_set(), pending_command=self.pending_command,
                                     viewing=self.viewing, cameras=[c.health() for c in self.cameras],
                                     version=VERSION, now=self._clock())

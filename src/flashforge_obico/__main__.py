@@ -124,6 +124,7 @@ def _mount_console(server: CameraReserver, agent: Agent) -> None:
         try:
             name, table = parse_post(body)
         except ValueError as exc:
+            _logger.warning("slice table refused: %s", exc)
             return 400, "application/json", json.dumps({"error": str(exc)}).encode()
         agent.slice_tables.put(name, table)
         _logger.info("slice table for %s: %d layers, %.0f s", name, len(table.layer_start_bytes), table.total_s)

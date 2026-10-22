@@ -17,6 +17,12 @@ def test_state_text_mapping(detail):
     assert obico_state_text(snap(detail, status="busy", printFileName="a"), OPERATIONAL) == PRINTING
     assert obico_state_text(snap(detail, status="busy"), PRINTING) == PRINTING  # busy, no file: keep
     assert obico_state_text(snap(detail, status="paused", printFileName="a"), PRINTING) == PAUSED
+    assert obico_state_text(snap(detail, status="pausing", printFileName="a"), PRINTING) == PRINTING
+    assert obico_state_text(snap(detail, status="canceling", printFileName="a"), PRINTING) == PRINTING
+    assert obico_state_text(snap(detail, status="calibrate_doing"), PRINTING) == OPERATIONAL
+    # 2.0.0: a filament load from the screen is no job; one for a job is still the job.
+    assert obico_state_text(snap(detail, status="loading"), PRINTING) == OPERATIONAL
+    assert obico_state_text(snap(detail, status="loading", printFileName="a"), OPERATIONAL) == PRINTING
     assert obico_state_text(snap(detail, status="mystery"), PAUSED) == PAUSED  # unknown: keep
     assert obico_state_text(snap(detail, status="error"), PRINTING) == OPERATIONAL
     assert obico_state_text(None, PRINTING) == OFFLINE

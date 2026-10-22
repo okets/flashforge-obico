@@ -119,6 +119,19 @@ def test_pause_command_is_forwarded_and_read_back(detail):
     assert agent.printer.commands == ["pause"] and agent.obico.events == []
 
 
+def test_a_printer_still_pausing_or_cancelling_has_taken_the_command(detail):
+    printing = {**detail, "status": "printing", "printFileName": "a.gcode", "printDuration": 30, "printLayer": 3}
+    agent, _ = make([printing, {**printing, "status": "pausing"}])
+    agent.poll_once()
+    agent.execute_command("pause")
+    assert agent.printer.commands == ["pause"]  # sent once, not again while it pauses
+
+    agent, _ = make([printing, {**printing, "status": "canceling"}])
+    agent.poll_once()
+    agent.execute_command("cancel")
+    assert agent.printer.commands == ["cancel"]
+
+
 def test_printer_refusal_raises_a_printer_event(detail):
     printing = {**detail, "status": "printing", "printFileName": "a.gcode", "printDuration": 30, "printLayer": 3}
     agent, _ = make([printing])

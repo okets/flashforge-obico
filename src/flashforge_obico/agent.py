@@ -363,9 +363,10 @@ class Agent:
 
     def _read_back(self, cmd: str) -> str:
         expected = {
-            "pause": lambda s: s.state is MachineState.PAUSED,
+            # A printer still pausing or cancelling has taken the command: sending it again is noise.
+            "pause": lambda s: s.state in (MachineState.PAUSED, MachineState.PAUSING),
             "resume": lambda s: s.has_job and s.state is not MachineState.PAUSED,
-            "cancel": lambda s: not s.has_job,
+            "cancel": lambda s: not s.has_job or s.state is MachineState.CANCELING,
         }[cmd]
         for _ in range(READBACK_ATTEMPTS):
             self._sleep(READBACK_INTERVAL_S)

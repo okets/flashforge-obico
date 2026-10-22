@@ -170,7 +170,9 @@ def test_a_ready_printer_accepts_a_listed_file():
 
 
 @pytest.mark.parametrize("state", [MachineState.PRINTING, MachineState.PAUSED, MachineState.HEATING,
-                                   MachineState.BUSY, MachineState.ERROR, MachineState.UNKNOWN])
+                                   MachineState.BUSY, MachineState.LOADING, MachineState.CALIBRATING,
+                                   MachineState.PAUSING, MachineState.CANCELING, MachineState.ERROR,
+                                   MachineState.UNKNOWN])
 def test_a_machine_that_is_not_ready_refuses(state):
     refusal = may_start_print(state, "benchy.gcode.3mf", ["benchy.gcode.3mf"])
     assert refusal is PrintRefused.NOT_READY

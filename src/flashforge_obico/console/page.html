@@ -27,6 +27,8 @@
   .state i{width:9px;height:9px;border-radius:50%;background:var(--text-3)}
   .state[data-k="printing"] i{background:var(--act)} .state[data-k="printing"]{color:var(--text)}
   .state[data-k="warming"] i{background:var(--hot)}
+  .state[data-k="loading"] i,.state[data-k="calibrating"] i,.state[data-k="cancelling"] i{background:var(--act)}
+  .state[data-k="pausing"] i{background:var(--warn)}
   .state[data-k="paused"] i{background:var(--warn)} .state[data-k="paused"]{color:var(--warn)}
   .state[data-k="ready"] i{background:var(--ok)}
   .state[data-k="offline"] i,.state[data-k="error"] i{background:var(--warn)} .state[data-k="error"]{color:var(--warn)}
@@ -43,7 +45,9 @@
   .band .meta{display:flex;justify-content:space-between;margin-top:8px;font-size:13px;color:#fff}
   .band .meta b{font-weight:650}
 
-  .job{display:grid;gap:4px;padding:0 2px}
+  .job{display:flex;align-items:center;gap:12px;padding:0 2px}
+  .job .jtext{display:grid;gap:4px;min-width:0}
+  .job .jthumb{width:48px;height:48px;border-radius:9px;background:var(--panel-2);object-fit:contain;flex:none}
   .job .file{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .job .sub{color:var(--text-2);font-size:14px}
 
@@ -119,8 +123,11 @@
   </div>
 
   <div class="job">
-    <div class="file" id="file">Idle</div>
-    <div class="sub" id="sub">Nothing is printing.</div>
+    <img class="jthumb" id="jobThumb" alt="" hidden>
+    <div class="jtext">
+      <div class="file" id="file">Idle</div>
+      <div class="sub" id="sub">Nothing is printing.</div>
+    </div>
   </div>
 
   <div class="actions">
@@ -204,12 +211,26 @@
   }
 
   var busy = false, lightOn = false;
+  /* Printer states that say more than "printing" or "ready", with or without a job. */
+  var PHASES = { loading:"loading", calibrate_doing:"calibrating", pausing:"pausing", canceling:"cancelling" };
+
+  /* The job's own picture, from the printer's copy of the file: asked for once per job, shown only
+     once it has loaded, so a print from a USB drive (no stored copy) just shows none. */
+  function showJobThumb(file){
+    var img = $("jobThumb"), url = file ? "/api/files/" + encodeURIComponent(file) + "/thumbnail" : "";
+    if (img.dataset.src === url) return;
+    img.dataset.src = url; img.hidden = true;
+    if (url) img.src = url; else img.removeAttribute("src");
+  }
+  $("jobThumb").onload = function(){ this.hidden = false; };
+  $("jobThumb").onerror = function(){ this.hidden = true; };
   function render(st){
     var p = st.printer;
     $("title").textContent = (p && p.model) || "Creator 5 Pro";
-    var k = !st.connected ? "offline" : p.error_code ? "error" : p.paused ? "paused" : p.warming_up ? "warming" : p.has_job ? "printing" : "ready";
+    var k = !st.connected ? "offline" : p.error_code ? "error" : p.paused ? "paused" : PHASES[p.state] || (p.warming_up ? "warming" : p.has_job ? "printing" : "ready");
     $("state").dataset.k = k;
-    $("stateText").textContent = { offline:"Printer not reachable", error:"Printer error", paused:"Paused", warming:"Warming up", printing:"Printing", ready:"Ready" }[k];
+    $("stateText").textContent = { offline:"Printer not reachable", error:"Printer error", paused:"Paused", warming:"Warming up", printing:"Printing", loading:"Loading filament", calibrating:"Calibrating",
+                            pausing:"Pausing", cancelling:"Cancelling", ready:"Ready" }[k];
     if (st.camera && st.camera !== camUrl) connectCamera(st.camera);
     lastHealth = st.cameras && st.cameras[0];
     if (!cam.naturalWidth) $("camOff").textContent = camTrouble(lastHealth);
@@ -228,10 +249,11 @@
     $("pct").textContent = printing ? Math.round(done*100) + "%" : "";
     $("left").textContent = !printing ? "" : p.warming_up ? "warming up"
                           : p.remaining_est_s === null ? "estimating…" : "est. " + fmt(p.remaining_est_s) + " left";
-    $("file").textContent = printing ? (p.file || "Printing") : "Idle";
+    $("file").textContent = printing ? (p.file || "Printing") : k === "loading" ? "Loading filament" : "Idle";
+    showJobThumb(printing ? p.file : "");
     $("sub").textContent = printing
       ? (p.total_layers ? "Layer " + (p.layer||0) + " of " + p.total_layers + ", " : "") + fmt(p.duration_s) + " elapsed"
-      : "Nothing is printing.";
+      : k === "loading" ? "The material station is moving filament." : "Nothing is printing.";
 
     $("pause").disabled = busy || !p.can_pause; $("resume").disabled = busy || !p.can_resume;
     $("light").disabled = busy; $("light").dataset.on = p.light_on ? "1" : "0"; lightOn = !!p.light_on;

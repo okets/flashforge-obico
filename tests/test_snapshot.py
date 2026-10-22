@@ -49,6 +49,23 @@ def test_progress_is_clamped(detail):
     assert parse_snapshot(detail).progress == 1.0
 
 
+def test_loading_is_a_job_only_with_a_file(detail):
+    # Firmware 2.0.0 says "loading" for a filament load from the printer's screen (2026-10-22).
+    detail["status"] = "loading"
+    assert parse_snapshot(detail).state is MachineState.LOADING
+    assert not parse_snapshot(detail).has_job
+    detail["printFileName"] = "benchy.gcode.3mf"
+    assert parse_snapshot(detail).has_job
+
+
+def test_every_status_the_firmware_has_is_known(detail):
+    for raw in ["ready", "printing", "pause", "pausing", "busy", "completed", "cancel", "canceling",
+                "calibrate_doing", "heating", "downloading", "unzipping", "loading", "sending",
+                "cloud_slicing", "error"]:
+        detail["status"] = raw
+        assert parse_snapshot(detail).state is not MachineState.UNKNOWN, raw
+
+
 def test_firmware_short_state_names_are_recognised(detail):
     # Firmware 1.9.9 reports "pause" and "cancel" (verified 2026-09-15); the long forms stay accepted.
     for raw, expected in [("pause", MachineState.PAUSED), ("Pause ", MachineState.PAUSED),

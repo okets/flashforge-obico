@@ -8,6 +8,9 @@ from .parsing import as_float, as_int, as_str
 
 
 class MachineState(str, Enum):
+    # The firmware's own status table (2.0.0, as 1.9.8): ready, printing, pause, pausing, busy, completed,
+    # cancel, canceling, calibrate_doing, heating, downloading, unzipping, loading, sending, cloud_slicing,
+    # error.
     READY = "ready"
     BUSY = "busy"
     HEATING = "heating"
@@ -16,11 +19,25 @@ class MachineState(str, Enum):
     COMPLETED = "completed"
     ERROR = "error"
     CANCELLED = "cancelled"
+    # Firmware 2.0.0, while the material station moves filament: a load from the printer's screen, with
+    # no job (observed 2026-10-22). Counted as a job's only with a file named, like heating and busy.
+    LOADING = "loading"
+    CALIBRATING = "calibrate_doing"
+    DOWNLOADING = "downloading"
+    UNZIPPING = "unzipping"
+    PAUSING = "pausing"
+    CANCELING = "canceling"
+    SENDING = "sending"
+    CLOUD_SLICING = "cloud_slicing"
     UNKNOWN = "unknown"
 
 
 MIN_PROGRESS_FOR_ESTIMATE = 0.02
-ACTIVE_STATES = frozenset({MachineState.PRINTING, MachineState.HEATING, MachineState.BUSY, MachineState.PAUSED})
+# A job's states: printing or paused, and those a job starts or ends through, which come with no job
+# too (a preheat, a filament load or a calibration from the screen) -- so `has_job` also wants a file.
+ACTIVE_STATES = frozenset({MachineState.PRINTING, MachineState.PAUSED, MachineState.HEATING, MachineState.BUSY,
+                           MachineState.LOADING, MachineState.CALIBRATING, MachineState.DOWNLOADING,
+                           MachineState.UNZIPPING, MachineState.PAUSING, MachineState.CANCELING})
 # Firmware 1.9.9 reports the short forms; the long forms are kept so a future firmware that says
 # "paused" is not suddenly unknown. Verified on hardware 2026-09-15.
 _ALIASES = {"cancel": "cancelled", "pause": "paused"}

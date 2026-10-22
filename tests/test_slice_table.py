@@ -18,6 +18,8 @@ from flashforge_obico.obico.status import PRINTING, build_status
 from flashforge_obico.slice_table import (SliceTables, job_progress, parse_post, parse_table, read)
 
 ORCAMCP_JSON = '{"bytes":1000,"layers":[[100,10.0],[200,70.0],[600,80.0]],"total_s":100.0}'
+# The same table with one time point inside layer 2, as OrcaMCP writes it: its first 40 bytes take 9 of its 10 s.
+ORCAMCP_MARKED_JSON = '{"bytes":1000,"layers":[[100,10.0],[200,70.0],[600,80.0]],"marks":[[240,79.0]],"total_s":100.0}'
 
 
 def table():
@@ -73,10 +75,21 @@ def test_too_little_done_projects_nothing(detail):
     {"bytes": 100, "total_s": 100, "layers": [[200, 70]]},               # past the end of the file
     {"bytes": 1000, "total_s": 100, "layers": [["a", 70]]},
     {"bytes": 1000, "total_s": 100, "layers": [[True, 70]]},
+    {"bytes": 1000, "total_s": 100, "layers": [[100, 10]], "marks": [[50, 5]]},              # before layer 1
+    {"bytes": 1000, "total_s": 100, "layers": [[100, 10], [200, 70]], "marks": [[200, 70]]},  # on a layer start
+    {"bytes": 1000, "total_s": 100, "layers": [[100, 10], [200, 70]], "marks": [[150, 80]]},  # back in time
+    {"bytes": 1000, "total_s": 100, "layers": [[100, 10]], "marks": {}},
 ])
 def test_a_table_that_is_not_one_is_refused(bad):
     with pytest.raises(ValueError):
         parse_table(bad)
+
+
+def test_the_work_done_inside_a_layer_follows_its_time_points():
+    marked = parse_table(json.loads(ORCAMCP_MARKED_JSON))
+    assert read(marked, 0.22).work_done == pytest.approx(0.745)  # halfway to the mark
+    assert read(marked, 0.42).work_done == pytest.approx(0.795)  # halfway from it to layer 3
+    assert read(marked, 0.42).layer == 2 and read(marked, 0.42).layers == 3  # a time point is no layer
 
 
 def test_a_post_names_the_file_the_printer_reports():

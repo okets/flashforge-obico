@@ -31,6 +31,15 @@ class SliceTable:
     layer_start_bytes: tuple[int, ...]   # ascending; layer i + 1 starts here
     layer_start_s: tuple[float, ...]     # the slicer's seconds before it
     total_s: float
+    # Time points inside layers ("marks"): a layer's time is not spread evenly over its bytes (an hour of
+    # ironing on one layer was 2 % of a file, 2026-10-22). Optional; with the layer starts, file order.
+    mark_bytes: tuple[int, ...] = ()
+    mark_s: tuple[float, ...] = ()
+
+    def time_points(self) -> list[tuple[int, float]]:
+        """Layer starts and marks together, in file order: (byte, the slicer's seconds before it)."""
+        return sorted(list(zip(self.layer_start_bytes, self.layer_start_s)) + list(zip(self.mark_bytes, self.mark_s)),
+                      key=lambda point: point[0])
 
 
 def _is_int(value) -> bool:
@@ -39,6 +48,21 @@ def _is_int(value) -> bool:
 
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _pairs(value, what: str, file_bytes: int, total_s: float) -> tuple[list[int], list[float]]:
+    if not isinstance(value, list) or len(value) > MAX_LAYERS:
+        raise ValueError(f"{what} must be a list of at most {MAX_LAYERS} [byte, seconds] pairs")
+    starts, seconds = [], []
+    for pair in value:
+        if not (isinstance(pair, list) and len(pair) == 2 and _is_int(pair[0]) and _is_number(pair[1])):
+            raise ValueError(f"each of {what} must be [byte, seconds]")
+        byte, second = pair
+        if not 0 <= byte < file_bytes or not 0 <= second <= total_s:
+            raise ValueError(f"{what} lie outside the file or the slicer's time")
+        starts.append(byte)
+        seconds.append(float(second))
+    return starts, seconds
 
 
 def parse_table(obj) -> SliceTable:
@@ -50,20 +74,17 @@ def parse_table(obj) -> SliceTable:
         raise ValueError("bytes must be a positive integer")
     if not _is_number(total_s) or not total_s > 0:
         raise ValueError("total_s must be a positive number")
-    if not isinstance(layers, list) or not layers or len(layers) > MAX_LAYERS:
-        raise ValueError(f"layers must be a list of 1 to {MAX_LAYERS} [byte, seconds] pairs")
-    starts, seconds = [], []
-    for layer in layers:
-        if not (isinstance(layer, list) and len(layer) == 2 and _is_int(layer[0]) and _is_number(layer[1])):
-            raise ValueError("each layer must be [byte, seconds]")
-        byte, second = layer
-        if not 0 <= byte < file_bytes or not 0 <= second <= total_s:
-            raise ValueError("a layer starts outside the file or the slicer's time")
-        if starts and (byte <= starts[-1] or second < seconds[-1]):
-            raise ValueError("layers must be in file order")
-        starts.append(byte)
-        seconds.append(float(second))
-    return SliceTable(file_bytes, tuple(starts), tuple(seconds), float(total_s))
+    starts, seconds = _pairs(layers, "layers", file_bytes, total_s)
+    if not starts:
+        raise ValueError("layers must name at least one layer")
+    # Optional: OrcaMCP before 2026-10-23 sends none.
+    marks, mark_s = _pairs(obj.get("marks", []), "marks", file_bytes, total_s)
+    table = SliceTable(file_bytes, tuple(starts), tuple(seconds), float(total_s), tuple(marks), tuple(mark_s))
+    points = table.time_points()
+    if any(b[0] <= a[0] or b[1] < a[1] for a, b in zip(points, points[1:])) or starts != sorted(starts) \
+            or marks != sorted(marks) or (marks and marks[0] <= starts[0]):
+        raise ValueError("layers and marks must be in file order")
+    return table
 
 
 def parse_post(body: bytes) -> tuple[str, SliceTable]:
@@ -88,18 +109,18 @@ class Reading:
 
 
 def read(table: SliceTable, progress: float) -> Reading:
-    """What a byte progress (0..1) means on the sliced file. Within a layer, time is spread over its bytes."""
-    starts, seconds = table.layer_start_bytes, table.layer_start_s
-    n = len(starts)
+    """What a byte progress (0..1) means on the sliced file: the layer by its starts, the time by the
+    time points (layer starts and marks), spread over the bytes between two of them."""
+    starts = table.layer_start_bytes
     at = min(max(progress, 0.0), 1.0) * table.file_bytes
-    i = bisect.bisect_right(starts, at) - 1
-    if i < 0:  # the start G-code: the first layer's, its time spread from 0
-        return Reading(1, n, seconds[0] * at / starts[0] / table.total_s)
-    to_b = starts[i + 1] if i + 1 < n else table.file_bytes
-    to_s = seconds[i + 1] if i + 1 < n else table.total_s
-    within = min(max((at - starts[i]) / (to_b - starts[i]), 0.0), 1.0) if to_b > starts[i] else 0.0
-    done_s = seconds[i] + within * (to_s - seconds[i])
-    return Reading(i + 1, n, min(max(done_s / table.total_s, 0.0), 1.0))
+    layer = max(1, bisect.bisect_right(starts, at))  # the start G-code counts as the first layer's
+    points = table.time_points()
+    i = bisect.bisect_right([byte for byte, _ in points], at)
+    from_b, from_s = points[i - 1] if i > 0 else (0, 0.0)
+    to_b, to_s = points[i] if i < len(points) else (table.file_bytes, table.total_s)
+    within = min(max((at - from_b) / (to_b - from_b), 0.0), 1.0) if to_b > from_b else 0.0
+    done_s = from_s + within * (to_s - from_s)
+    return Reading(layer, len(starts), min(max(done_s / table.total_s, 0.0), 1.0))
 
 
 class SliceTables:

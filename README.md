@@ -54,7 +54,7 @@ The same port serves a small page for watching a print from a phone at home:
 | `POST /api/light` `{"on": true\|false}` | Chamber light |
 | `GET /api/files` | The files stored on the printer, with print time, filament weight and per-tool materials |
 | `GET /api/files/<name>/thumbnail` | That file's own thumbnail, as a PNG |
-| `POST /api/print` `{"file": "<name>"}` | Start a stored file. 409 with `not_ready` or `unknown_file` when refused |
+| `POST /api/print` `{"file": "<name>"}` | Start a stored file. 409 when refused: `not_ready` (a job runs), `confirm_on_screen` (the last print waits to be confirmed on the printer's screen), `unknown_file`, or `material_mismatch` (a slot the file feeds from holds another material: the printer does not check, firmware 2.0.0 printed a PETG file on PLA at 255 °C) |
 | `POST /api/slice-table` `{"file_name": "<name>", "table": {...}}` | Sent by OrcaMCP when it starts a print: where the file's layers and the slicer's time lie, by byte. See below |
 
 There is deliberately no login: it is for the LAN (or the tailnet, which is the same thing). That
@@ -231,7 +231,9 @@ docker buildx build --platform linux/amd64 -t docker.io/<you>/flashforge-obico:l
   OrcaMCP starts a print on a printer whose preset names this Obico server, it finds the agent at
   its cameras' address in Obico's webcam list and posts the file's table to `/api/slice-table`. The
   console (`work_done`, `layer`, `remaining_est_s`, `progress_source: "slice"`) and Obico (completion,
-  time left, layer) then read the printer's bytes through it. Prints started elsewhere, and any print
+  time left, layer) then read the printer's bytes through it. The table has a time point inside a
+  layer every 30 s of the slicer's time, so a layer that is mostly slow moves on few bytes (an hour of
+  ironing) reads right too. Prints started elsewhere, and any print
   after the agent restarts (the tables live in memory), keep the printer's own numbers
   (`progress_source: "printer"`).
 - Pictures from secondary cameras are not posted; this Obico version stores only the primary

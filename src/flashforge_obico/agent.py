@@ -34,12 +34,54 @@ COMMANDS = ("pause", "resume", "cancel")
 class PrintRefused(str, Enum):
     """Why a start was refused. The page shows the reason; the log records it."""
     NOT_READY = "not_ready"
+    CONFIRM_ON_SCREEN = "confirm_on_screen"
     UNKNOWN_FILE = "unknown_file"
+    MATERIAL_MISMATCH = "material_mismatch"
 
 
-# A finished or cancelled job leaves the machine idle, so those count as ready; everything else,
-# including a state we could not read, does not. Pure so the rule can be tested without a printer.
-_READY_TO_START = frozenset({MachineState.READY, MachineState.COMPLETED, MachineState.CANCELLED})
+# Only an idle machine takes a job. A finished or cancelled one waits for someone to confirm it on the
+# screen (the bed must be cleared): until then it refuses new work as busy (firmware 2.0.0, 2026-10-22).
+_WAITING_FOR_CONFIRMATION = frozenset({MachineState.COMPLETED, MachineState.CANCELLED})
+
+
+def material_family(name) -> str:
+    """A material's family, as OrcaMCP's material mapping matches them (flashforge_normalize_material):
+    PLA+ is PLA, ASA counts as ABS, silk is its own. "" for no name."""
+    n = "".join(ch for ch in str(name or "").upper() if ch.isalnum())
+    if not n:
+        return ""
+    if "SILK" in n:
+        return "SILK"
+    if "PLA" in n and "CF" in n:
+        return "PLACF"
+    if "PETG" in n and "CF" in n:
+        return "PETGCF"
+    if "PLA" in n:
+        return "PLA"
+    if "ABS" in n or "ASA" in n:
+        return "ABS"
+    if "PETG" in n:
+        return "PETG"
+    if "TPU" in n or "TPE" in n or "FLEX" in n:
+        return "TPU"
+    return n
+
+
+def material_refusal(tools, slots) -> PrintRefused | None:
+    """None when every slot a stored file was sliced to feed from holds that file's material.
+
+    The printer does not check: on firmware 2.0.0 a file sliced for PETG, mapped onto a slot of PLA,
+    printed at 255 °C with no prompt (2026-10-22). So the console checks, by material family as the
+    printer reports both: the file's per-tool material and the slot's.
+    """
+    by_slot = {slot.slot_id: slot for slot in slots}
+    for tool in tools:
+        slot = by_slot.get(tool.get("slot_id"))
+        if not tool.get("material") or tool.get("slot_id") is None:
+            continue
+        if slot is None or not slot.has_filament or material_family(slot.material) != material_family(tool["material"]):
+            return PrintRefused.MATERIAL_MISMATCH
+    return None
 
 
 def may_start_print(state, file_name: str, known_files) -> PrintRefused | None:
@@ -50,7 +92,9 @@ def may_start_print(state, file_name: str, known_files) -> PrintRefused | None:
     machine must be idle, and the name must be one the printer itself listed -- which also means a
     caller cannot reach a path of its own choosing.
     """
-    if state not in _READY_TO_START:
+    if state in _WAITING_FOR_CONFIRMATION:
+        return PrintRefused.CONFIRM_ON_SCREEN
+    if state is not MachineState.READY:
         return PrintRefused.NOT_READY
     if not file_name or file_name not in set(known_files):
         return PrintRefused.UNKNOWN_FILE
@@ -242,6 +286,11 @@ class Agent:
         # Reuse the tool-to-slot mapping the file was sliced with; the firmware needs it to feed the
         # right material, and the file itself is the only place that knows.
         chosen = next((entry for entry in files if entry["name"] == file_name), {})
+        if chosen.get("uses_material_station"):
+            refusal = material_refusal(chosen.get("tools", []), self._snapshot.slots if self._snapshot else ())
+            if refusal is not None:
+                _logger.warning("refused to start %r: %s", file_name, refusal.value)
+                return refusal
         mappings = [{"toolId": tool["tool_id"], "slotId": tool["slot_id"]}
                     for tool in chosen.get("tools", [])
                     if tool["tool_id"] is not None and tool["slot_id"] is not None]

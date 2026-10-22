@@ -178,9 +178,26 @@ def test_a_machine_that_is_not_ready_refuses(state):
     assert refusal is PrintRefused.NOT_READY
 
 
-def test_a_finished_job_still_counts_as_ready_to_start_another():
+def test_a_finished_job_waits_for_its_confirmation_on_the_screen():
+    # 2.0.0 answers an upload in `completed` with "Printer is busy" until the bed is confirmed clear.
     for state in (MachineState.COMPLETED, MachineState.CANCELLED):
-        assert may_start_print(state, "benchy.gcode.3mf", ["benchy.gcode.3mf"]) is None
+        assert may_start_print(state, "benchy.gcode.3mf", ["benchy.gcode.3mf"]) is PrintRefused.CONFIRM_ON_SCREEN
+
+
+def test_a_file_whose_slot_holds_another_material_is_refused():
+    from flashforge_obico.agent import material_refusal
+    from flashforge_obico.flashforge.snapshot import MaterialSlot
+    slots = (MaterialSlot(1, False, "", ""), MaterialSlot(2, True, "PLA", "#1B1B1B"))
+    pla = [{"tool_id": 1, "slot_id": 2, "material": "PLA", "color": "#1B1B1B"}]
+    assert material_refusal(pla, slots) is None
+    assert material_refusal([{**pla[0], "material": "pla "}], slots) is None  # case and spacing aside
+    assert material_refusal([{**pla[0], "material": "PLA+"}], slots) is None  # one family, as OrcaMCP maps
+    assert material_refusal([{**pla[0], "material": "PLA Silk"}], slots) is PrintRefused.MATERIAL_MISMATCH
+    # 2.0.0 printed this one at PETG temperatures with no prompt.
+    assert material_refusal([{**pla[0], "material": "PETG"}], slots) is PrintRefused.MATERIAL_MISMATCH
+    assert material_refusal([{**pla[0], "slot_id": 1}], slots) is PrintRefused.MATERIAL_MISMATCH  # empty slot
+    assert material_refusal([{**pla[0], "slot_id": 4}], slots) is PrintRefused.MATERIAL_MISMATCH  # no such slot
+    assert material_refusal([{**pla[0], "material": ""}], slots) is None  # nothing to compare
 
 
 def test_a_file_the_printer_never_listed_is_refused():

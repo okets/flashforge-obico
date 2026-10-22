@@ -30,7 +30,7 @@
   .state[data-k="loading"] i,.state[data-k="calibrating"] i,.state[data-k="cancelling"] i{background:var(--act)}
   .state[data-k="pausing"] i{background:var(--warn)}
   .state[data-k="paused"] i{background:var(--warn)} .state[data-k="paused"]{color:var(--warn)}
-  .state[data-k="ready"] i{background:var(--ok)}
+  .state[data-k="ready"] i,.state[data-k="finished"] i{background:var(--ok)}
   .state[data-k="offline"] i,.state[data-k="error"] i{background:var(--warn)} .state[data-k="error"]{color:var(--warn)}
 
   .cam{position:relative;aspect-ratio:4/3;background:#0d1219;border-radius:var(--r);overflow:hidden;box-shadow:0 10px 30px -18px rgba(0,0,0,.9)}
@@ -212,7 +212,8 @@
 
   var busy = false, lightOn = false;
   /* Printer states that say more than "printing" or "ready", with or without a job. */
-  var PHASES = { loading:"loading", calibrate_doing:"calibrating", pausing:"pausing", canceling:"cancelling" };
+  var PHASES = { loading:"loading", calibrate_doing:"calibrating", pausing:"pausing", canceling:"cancelling",
+                 completed:"finished", cancelled:"finished" };
 
   /* The job's own picture, from the printer's copy of the file: asked for once per job, shown only
      once it has loaded, so a print from a USB drive (no stored copy) just shows none. */
@@ -230,7 +231,8 @@
     var k = !st.connected ? "offline" : p.error_code ? "error" : p.paused ? "paused" : PHASES[p.state] || (p.warming_up ? "warming" : p.has_job ? "printing" : "ready");
     $("state").dataset.k = k;
     $("stateText").textContent = { offline:"Printer not reachable", error:"Printer error", paused:"Paused", warming:"Warming up", printing:"Printing", loading:"Loading filament", calibrating:"Calibrating",
-                            pausing:"Pausing", cancelling:"Cancelling", ready:"Ready" }[k];
+                            pausing:"Pausing", cancelling:"Cancelling", finished:"Done: confirm on the printer",
+                            ready:"Ready" }[k];
     if (st.camera && st.camera !== camUrl) connectCamera(st.camera);
     lastHealth = st.cameras && st.cameras[0];
     if (!cam.naturalWidth) $("camOff").textContent = camTrouble(lastHealth);
@@ -334,7 +336,8 @@
           .then(function(r){ return r.json().then(function(j){ return { ok:r.ok, body:j }; }); })
           .then(function(res){
             if (!res.ok){
-              btn.textContent = res.body.error === "not_ready" ? "Printer busy" : "Refused";
+              btn.textContent = { not_ready:"Printer busy", confirm_on_screen:"Confirm on printer",
+                                  material_mismatch:"Wrong filament" }[res.body.error] || "Refused";
               setTimeout(function(){ drawFiles(lastFiles, false); }, 2500);
             }
           })

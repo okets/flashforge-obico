@@ -12,8 +12,7 @@ dropped, are not here. If you remember any, add them.
 
 - Branch `main`, in sync with `origin` (https://github.com/okets/flashforge-obico.git), 43 commits.
 - Latest release: version 0.2.10 (commit `b6b7339`).
-- Nothing uncommitted except a stray `.DS_Store`, which is not ignored by `.gitignore`. Add
-  `.DS_Store` there on the server, or just don't copy it.
+- Nothing uncommitted. `.DS_Store` is now in `.gitignore`.
 
 ## What lived only on the Mac (not in git)
 
